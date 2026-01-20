@@ -1,0 +1,72 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error, mean_squared_error
+
+# Load dataset
+df = pd.read_csv("train.csv")
+
+# Convert Order Date
+df['Order Date'] = pd.to_datetime(df['Order Date'], dayfirst=True)
+
+# Aggregate monthly sales
+monthly = (
+    df.groupby(pd.Grouper(key='Order Date', freq='ME'))['Sales']
+    .sum()
+    .reset_index()
+)
+
+monthly.columns = ['Date', 'Sales']
+
+# Feature engineering
+monthly['month'] = monthly['Date'].dt.month
+monthly['year'] = monthly['Date'].dt.year
+monthly['lag_1'] = monthly['Sales'].shift(1)
+
+monthly.dropna(inplace=True)
+
+# Train-test split (time series safe)
+X = monthly[['month', 'year', 'lag_1']]
+y = monthly['Sales']
+
+split = int(len(monthly) * 0.8)
+X_train, X_test = X.iloc[:split], X.iloc[split:]
+y_train, y_test = y.iloc[:split], y.iloc[split:]
+
+# Train model
+model = LinearRegression()
+model.fit(X_train, y_train)
+y_pred = model.predict(X_test)
+
+# Evaluation
+mae = mean_absolute_error(y_test, y_pred)
+rmse = np.sqrt(mean_squared_error(y_test, y_pred))
+
+print("MAE:", round(mae, 2))
+print("RMSE:", round(rmse, 2))
+
+# Future forecast (next 6 months)
+last_date = monthly['Date'].max()
+future_dates = pd.date_range(start=last_date, periods=7, freq='ME')[1:]
+
+future = pd.DataFrame({'Date': future_dates})
+future['month'] = future['Date'].dt.month
+future['year'] = future['Date'].dt.year
+future['lag_1'] = monthly['Sales'].iloc[-1]
+
+future['Forecast'] = model.predict(future[['month', 'year', 'lag_1']])
+
+# Visualization
+plt.figure(figsize=(12,6))
+plt.plot(monthly['Date'], monthly['Sales'], label='Historical Sales')
+plt.plot(monthly['Date'].iloc[split:], y_pred, '--', label='Predicted Sales')
+plt.plot(future['Date'], future['Forecast'], ':', label='Future Forecast')
+plt.xlabel("Date")
+plt.ylabel("Sales")
+plt.title("Monthly Sales Forecast")
+plt.legend()
+plt.grid(True)
+plt.show()
+
+future
